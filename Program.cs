@@ -7,35 +7,45 @@ const int MacSize = 32;
 const int Pbkdf2Iterations = 200_000;
 var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
-try
-{
-    var showPassword = args.Contains("--show-password", StringComparer.OrdinalIgnoreCase);
-    var positionalArgs = args.Where(arg => !arg.Equals("--show-password", StringComparison.OrdinalIgnoreCase)).ToArray();
-    var command = (positionalArgs.FirstOrDefault() ?? Ask("Komut (encrypt/decrypt)")).Trim().ToLowerInvariant();
-    if (command is not ("encrypt" or "decrypt")) throw new ArgumentException("Komut encrypt veya decrypt olmalıdır.");
+var showPassword = args.Contains("--show-password", StringComparer.OrdinalIgnoreCase);
+var positionalArgs = args.Where(arg => !arg.Equals("--show-password", StringComparison.OrdinalIgnoreCase)).ToArray();
+var useProvidedArguments = positionalArgs.Length > 0;
 
-    var source = ExpandPath(positionalArgs.ElementAtOrDefault(1) ?? Ask($"Kaynak yol [{desktop}]", desktop));
-    var destination = ExpandPath(positionalArgs.ElementAtOrDefault(2) ?? Ask($"Hedef yol [{desktop}]", desktop));
-    var password = ReadPassword("Şifre: ", showPassword);
-    if (string.IsNullOrEmpty(password)) throw new ArgumentException("Şifre boş olamaz.");
-    if (command == "encrypt")
+while (true)
+{
+    try
     {
-        var confirmation = ReadPassword("Şifre tekrar: ", showPassword);
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(password), Encoding.UTF8.GetBytes(confirmation)))
-            throw new ArgumentException("Şifreler eşleşmiyor; işlem yapılmadı.");
-    }
+        var command = (useProvidedArguments ? positionalArgs[0] : Ask("Komut (encrypt/decrypt/exit)")).Trim().ToLowerInvariant();
+        if (command == "exit") break;
+        if (command is not ("encrypt" or "decrypt")) throw new ArgumentException("Komut encrypt, decrypt veya exit olmalıdır.");
 
-    if (command == "encrypt") Encrypt(source, destination, password);
-    else Decrypt(source, destination, password);
-}
-catch (InvalidPasswordException)
-{
-    Console.WriteLine("Şifre hatalı veya dosya bozuk. 5 saniye bekleniyor...");
-    Thread.Sleep(TimeSpan.FromSeconds(5));
-}
-catch (Exception ex)
-{
-    Console.Error.WriteLine($"Hata: {ex.Message}");
+        var source = ExpandPath(useProvidedArguments ? positionalArgs.ElementAtOrDefault(1) ?? desktop : Ask($"Kaynak yol [{desktop}]", desktop));
+        var destination = ExpandPath(useProvidedArguments ? positionalArgs.ElementAtOrDefault(2) ?? desktop : Ask($"Hedef yol [{desktop}]", desktop));
+        var password = ReadPassword("Şifre: ", showPassword);
+        if (string.IsNullOrEmpty(password)) throw new ArgumentException("Şifre boş olamaz.");
+        if (command == "encrypt")
+        {
+            var confirmation = ReadPassword("Şifre tekrar: ", showPassword);
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(password), Encoding.UTF8.GetBytes(confirmation)))
+                throw new ArgumentException("Şifreler eşleşmiyor; işlem yapılmadı.");
+        }
+
+        if (command == "encrypt") Encrypt(source, destination, password);
+        else Decrypt(source, destination, password);
+    }
+    catch (InvalidPasswordException)
+    {
+        Console.WriteLine("Şifre hatalı veya dosya bozuk. 5 saniye bekleniyor...");
+        Thread.Sleep(TimeSpan.FromSeconds(5));
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Hata: {ex.Message}");
+    }
+    finally
+    {
+        useProvidedArguments = false;
+    }
 }
 
 static void Encrypt(string source, string destination, string password)

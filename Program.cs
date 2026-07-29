@@ -20,7 +20,12 @@ while (true)
         if (command is not ("encrypt" or "decrypt")) throw new ArgumentException("Komut encrypt, decrypt veya exit olmalıdır.");
 
         var source = ExpandPath(useProvidedArguments ? positionalArgs.ElementAtOrDefault(1) ?? desktop : Ask($"Kaynak yol [{desktop}]", desktop));
-        var destination = ExpandPath(useProvidedArguments ? positionalArgs.ElementAtOrDefault(2) ?? desktop : Ask($"Hedef yol [{desktop}]", desktop));
+        var destinationInput = useProvidedArguments
+            ? positionalArgs.ElementAtOrDefault(2)
+            : Ask("Hedef yol [decrypt için boş bırak = otomatik]", null);
+        var destination = command == "decrypt" && string.IsNullOrWhiteSpace(destinationInput)
+            ? DefaultDecryptDestination(source, desktop)
+            : ExpandPath(string.IsNullOrWhiteSpace(destinationInput) ? desktop : destinationInput);
         var password = ReadPassword("Şifre: ", showPassword);
         if (string.IsNullOrEmpty(password)) throw new ArgumentException("Şifre boş olamaz.");
         if (command == "encrypt")
@@ -226,6 +231,17 @@ static byte[] ReadBytes(Stream stream, int count)
 static long TotalBytes(string path, string searchPattern) => File.Exists(path)
     ? new FileInfo(path).Length
     : Directory.EnumerateFiles(path, searchPattern, SearchOption.AllDirectories).Sum(file => new FileInfo(file).Length);
+static string DefaultDecryptDestination(string source, string desktop)
+{
+    if (File.Exists(source)) return desktop;
+    var basePath = Path.Combine(desktop, $"decrypt_{DateTime.Now:yyyyMMdd_HHmmss}");
+    if (!Directory.Exists(basePath) && !File.Exists(basePath)) return basePath;
+    for (var index = 1; ; index++)
+    {
+        var candidate = $"{basePath}_{index}";
+        if (!Directory.Exists(candidate) && !File.Exists(candidate)) return candidate;
+    }
+}
 static string SourceName(string path)
 {
     var trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);

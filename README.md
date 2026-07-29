@@ -21,6 +21,8 @@ Komut, kaynak ve hedef yolları sırayla istenir. Yol boş bırakılırsa Masaü
 dotnet run -- encrypt "C:\Kaynak" "C:\Hedef"
 ```
 
+`decrypt` sırasında hedef yolu boş bırakırsanız, şifreli klasör Masaüstünde `decrypt_yyyyMMdd_HHmmss` adlı yeni bir klasöre; tek dosya ise doğrudan Masaüstüne özgün adıyla çıkarılır.
+
 Derlenmiş EXE ile aynı kullanım geçerlidir:
 
 ```powershell

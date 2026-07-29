@@ -126,6 +126,21 @@ static void EncryptFile(string input, string output, string password, ProgressRe
 static void Decrypt(string source, string destination, string password)
 {
     if (!File.Exists(source) && !Directory.Exists(source)) throw new FileNotFoundException("Kaynak dosya veya klasör bulunamadı.", source);
+    if (Directory.Exists(source))
+    {
+        var metaPath = Path.Combine(source, ".filevault.meta");
+        if (!File.Exists(metaPath))
+        {
+            var candidateDirs = Directory.GetDirectories(source)
+                .Where(d => File.Exists(Path.Combine(d, ".filevault.meta")))
+                .ToList();
+            if (candidateDirs.Count == 1)
+            {
+                source = candidateDirs[0];
+                Console.WriteLine($"[INFO] Otomatik olarak şifrelenmiş alt klasör seçildi: {Path.GetFileName(source)}");
+            }
+        }
+    }
     using var progress = new ProgressReporter(File.Exists(source) ? new FileInfo(source).Length : TotalBytes(source, "*.vault"));
     if (File.Exists(source))
     {
@@ -217,7 +232,8 @@ static void WriteMetadata(string root, byte[] salt, byte[] key)
 }
 static (byte[] Salt, byte[] Check) ReadMetadata(string root)
 {
-    var path = Path.Combine(root, ".filevault.meta"); if (!File.Exists(path)) throw new InvalidPasswordException();
+    var path = Path.Combine(root, ".filevault.meta");
+    if (!File.Exists(path)) throw new FileNotFoundException("Şifreli klasörün metadata dosyası (.filevault.meta) bulunamadı. Şifreleme işleminin yapıldığı klasörü doğru seçtiğinizden emin olun.", path);
     using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
     if (!ReadBytes(file, 7).SequenceEqual("FVMETA1"u8.ToArray()) || file.Length != 55) throw new InvalidPasswordException();
     return (ReadBytes(file, SaltSize), ReadBytes(file, MacSize));
@@ -264,14 +280,49 @@ static string UniquePath(string path)
     for (var i = 1; ; i++) { var candidate = Path.Combine(dir, $"{stem} ({i}){ext}"); if (!File.Exists(candidate)) return candidate; }
 }
 static bool IsSafeName(string name) => !string.IsNullOrWhiteSpace(name) && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name is not "." and not "..";
-static string Ask(string prompt, string? fallback = null) { Console.Write($"{prompt}: "); var answer = Console.ReadLine()?.Trim(); return string.IsNullOrEmpty(answer) ? fallback ?? "" : answer; }
+static void DrainInput()
+{
+    if (!Console.IsInputRedirected)
+    {
+        while (Console.KeyAvailable) Console.ReadKey(intercept: true);
+    }
+}
+static string Ask(string prompt, string? fallback = null)
+{
+    DrainInput();
+    Console.Write($"{prompt}: ");
+    var answer = Console.ReadLine()?.Trim().TrimStart('\uFEFF');
+    return string.IsNullOrEmpty(answer) ? fallback ?? "" : answer;
+}
 static string ReadPassword(string prompt, bool showPassword)
 {
+    DrainInput();
     Console.Write(prompt);
-    if (Console.IsInputRedirected) return Console.ReadLine() ?? "";
-    var value = new StringBuilder(); ConsoleKeyInfo key;
-    while ((key = Console.ReadKey(intercept: true)).Key != ConsoleKey.Enter) { if (key.Key == ConsoleKey.Backspace && value.Length > 0) { value.Length--; Console.Write("\b \b"); } else if (!char.IsControl(key.KeyChar)) { value.Append(key.KeyChar); Console.Write(showPassword ? key.KeyChar : '*'); } }
-    Console.WriteLine(); return value.ToString();
+    string password;
+    if (Console.IsInputRedirected)
+    {
+        password = Console.ReadLine() ?? "";
+    }
+    else
+    {
+        var value = new StringBuilder(); ConsoleKeyInfo key;
+        while ((key = Console.ReadKey(intercept: true)).Key != ConsoleKey.Enter)
+        {
+            if (key.Key == ConsoleKey.Backspace && value.Length > 0)
+            {
+                value.Length--;
+                Console.Write("\b \b");
+            }
+            else if (!char.IsControl(key.KeyChar))
+            {
+                value.Append(key.KeyChar);
+                Console.Write(showPassword ? key.KeyChar : '*');
+            }
+        }
+        Console.WriteLine();
+        password = value.ToString();
+    }
+    return password.TrimStart('\uFEFF');
 }
 static string ExpandPath(string path) => Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));
 sealed class InvalidPasswordException : Exception;
